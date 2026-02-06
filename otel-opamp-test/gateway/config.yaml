@@ -1,0 +1,102 @@
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  
+  opamp:
+    server:
+      ws:
+        endpoint: ws://opamp-server:4320/v1/opamp
+    instance_uid: gateway-collector-001
+    agent_description:
+      identifying_attributes:
+        service.name: otel-gateway
+        service.version: 1.0.0
+      non_identifying_attributes:
+        os.type: linux
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+  
+  # Self-monitoring
+  prometheus/internal:
+    config:
+      scrape_configs:
+        - job_name: 'otel-collector'
+          scrape_interval: 10s
+          static_configs:
+            - targets: ['localhost:8888']
+
+processors:
+  batch:
+    timeout: 10s
+    send_batch_size: 1024
+  
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+  
+  resource:
+    attributes:
+      - key: collector.name
+        value: gateway
+        action: insert
+      - key: collector.type
+        value: gateway
+        action: insert
+  
+  # Add attributes for better identification
+  attributes:
+    actions:
+      - key: deployment.environment
+        value: local-test
+        action: insert
+
+exporters:
+  # Prometheus exporter for metrics
+  prometheus:
+    endpoint: "0.0.0.0:8889"
+    namespace: otel
+    const_labels:
+      collector: gateway
+  
+  # OTLP for traces to Tempo
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  
+  # Debug logging
+  debug:
+    verbosity: basic
+    sampling_initial: 5
+    sampling_thereafter: 200
+
+service:
+  extensions: [health_check, opamp]
+  
+  pipelines:
+    metrics:
+      receivers: [otlp, prometheus/internal]
+      processors: [memory_limiter, resource, attributes, batch]
+      exporters: [prometheus, debug]
+    
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, attributes, batch]
+      exporters: [otlp/tempo, debug]
+    
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, attributes, batch]
+      exporters: [debug]
+  
+  telemetry:
+    logs:
+      level: info
+    metrics:
+      address: 0.0.0.0:8888

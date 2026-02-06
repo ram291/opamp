@@ -1,0 +1,168 @@
+version: '3.8'
+
+services:
+  # OpAMP Server
+  opamp-server:
+    build:
+      context: ./opamp-server
+      dockerfile: Dockerfile
+    container_name: opamp-server
+    ports:
+      - "4320:4320"
+    networks:
+      - otel-network
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "4320"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Gateway Collector
+  gateway:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: gateway
+    command: ["--config=/etc/otel-collector/config.yaml"]
+    volumes:
+      - ./gateway/config.yaml:/etc/otel-collector/config.yaml
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+      - "8889:8889"   # Prometheus exporter
+      - "8888:8888"   # Internal metrics
+      - "13133:13133" # Health check
+    networks:
+      - otel-network
+    depends_on:
+      - opamp-server
+      - tempo
+      - loki
+
+  # Edge Collector 1
+  edge-collector-1:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: edge-collector-1
+    command: ["--config=/etc/otel-collector/config.yaml"]
+    volumes:
+      - ./edge-collector-1/config.yaml:/etc/otel-collector/config.yaml
+    ports:
+      - "14317:4317"
+      - "14318:4318"
+      - "18888:8888"
+    networks:
+      - otel-network
+    depends_on:
+      - opamp-server
+      - gateway
+    hostname: edge-host-1
+
+  # Edge Collector 2
+  edge-collector-2:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: edge-collector-2
+    command: ["--config=/etc/otel-collector/config.yaml"]
+    volumes:
+      - ./edge-collector-2/config.yaml:/etc/otel-collector/config.yaml
+    ports:
+      - "24317:4317"
+      - "24318:4318"
+      - "28888:8888"
+    networks:
+      - otel-network
+    depends_on:
+      - opamp-server
+      - gateway
+    hostname: edge-host-2
+
+  # Edge Collector 3
+  edge-collector-3:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: edge-collector-3
+    command: ["--config=/etc/otel-collector/config.yaml"]
+    volumes:
+      - ./edge-collector-3/config.yaml:/etc/otel-collector/config.yaml
+    ports:
+      - "34317:4317"
+      - "34318:4318"
+      - "38888:8888"
+    networks:
+      - otel-network
+    depends_on:
+      - opamp-server
+      - gateway
+    hostname: edge-host-3
+
+  # Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+      - '--enable-feature=exemplar-storage'
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - otel-network
+
+  # Tempo
+  tempo:
+    image: grafana/tempo:latest
+    container_name: tempo
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo.yaml
+      - tempo-data:/tmp/tempo
+    ports:
+      - "3200:3200"   # Tempo HTTP
+      - "4317"        # OTLP gRPC
+    networks:
+      - otel-network
+
+  # Loki
+  loki:
+    image: grafana/loki:latest
+    container_name: loki
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/local-config.yaml
+    networks:
+      - otel-network
+    volumes:
+      - loki-data:/loki
+
+  # Grafana
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml
+      - ./grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml
+      - ./grafana/dashboards:/etc/grafana/provisioning/dashboards
+      - grafana-data:/var/lib/grafana
+    networks:
+      - otel-network
+    depends_on:
+      - prometheus
+      - tempo
+      - loki
+
+networks:
+  otel-network:
+    driver: bridge
+
+volumes:
+  prometheus-data:
+  tempo-data:
+  loki-data:
+  grafana-data:

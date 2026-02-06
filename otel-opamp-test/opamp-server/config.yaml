@@ -1,0 +1,2 @@
+# OpAMP server configuration
+endpoint: "ws://0.0.0.0:4320/v1/opamp"

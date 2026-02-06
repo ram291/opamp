@@ -1,0 +1,26 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'otel-gateway'
+    static_configs:
+      - targets: ['gateway:8889']
+        labels:
+          collector: 'gateway'
+  
+  - job_name: 'gateway-internal'
+    static_configs:
+      - targets: ['gateway:8888']
+        labels:
+          collector: 'gateway'
+          type: 'internal'
+  
+  - job_name: 'edge-collectors'
+    static_configs:
+      - targets: 
+          - 'edge-collector-1:8888'
+          - 'edge-collector-2:8888'
+          - 'edge-collector-3:8888'
+        labels:
+          type: 'internal'
